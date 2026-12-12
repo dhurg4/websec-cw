@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import pow_challenge
-from sliding_window_log import SlidingWindowLog
+from sliding_window_log import LimiterCapacityExceeded, SlidingWindowLog
 
 
 app = FastAPI(title="Adaptive Rate-Limiting & PoW Gateway")
@@ -25,8 +25,17 @@ WINDOW_SIZE = float(os.getenv("WINDOW_SIZE", "60"))
 BASE_THRESHOLD = int(os.getenv("BASE_THRESHOLD", "5"))
 PROTECTION_MODE = os.getenv("PROTECTION_MODE", "pow").lower().replace("-", "_")
 
-if PROTECTION_MODE not in {"pow", "rate_limit_only"}:
-    raise RuntimeError("PROTECTION_MODE must be 'pow' or 'rate_limit_only'")
+    try:
+        if PROTECTION_MODE == "rate_limit_only" or not has_complete_pow:
+            req_count = limiter.record_and_count(client_id)
+        else:
+            req_count = limiter.get_count(client_id)
+    except LimiterCapacityExceeded:
+        return JSONResponse(
+            status_code=503,
+            content={"error": "limiter_capacity_reached"},
+            headers={"Retry-After": str(int(WINDOW_SIZE))},
+        )
 
 # Identify clients by source IP unless this is set
 # X-API-Key header is chosen by caller, trusting it lets attacker invent a new identity, dodging limiter
@@ -124,10 +133,17 @@ async def gateway_proxy(request: Request, path: str):
 
     # A PoW retry is the same request, so do not count it again.
     # The rate-limit-only control counts every request.
-    if PROTECTION_MODE == "rate_limit_only" or not has_complete_pow:
-        req_count = limiter.record_and_count(client_id)
-    else:
-        req_count = limiter.get_count(client_id)
+    try:
+        if PROTECTION_MODE == "rate_limit_only" or not has_complete_pow:
+            req_count = limiter.record_and_count(client_id)
+        else:
+            req_count = limiter.get_count(client_id)
+    except LimiterCapacityExceeded:
+        return JSONResponse(
+            status_code=503,
+            content={"error": "limiter_capacity_reached"},
+            headers={"Retry-After": str(int(WINDOW_SIZE))},
+        )
 
     required_difficulty = compute_adaptive_difficulty(req_count)
 

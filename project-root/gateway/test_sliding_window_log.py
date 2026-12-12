@@ -1,6 +1,6 @@
 import unittest
 
-from sliding_window_log import SlidingWindowLog
+from sliding_window_log import LimiterCapacityExceeded, SlidingWindowLog
 
 
 class SlidingWindowLogTests(unittest.TestCase):
@@ -45,6 +45,32 @@ class SlidingWindowLogTests(unittest.TestCase):
         self.log.record_and_count("real", now=200.0)
         self.assertEqual(list(self.log.request_logs), ["real"])
 
+    def test_active_client_cap_rejects_new_client_without_evicting(self):
+        log = SlidingWindowLog(max_clients=2)
+        log.record_and_count("a", now=100.0)
+        log.record_and_count("b", now=100.0)
+
+        with self.assertRaises(LimiterCapacityExceeded):
+            log.record_and_count("c", now=101.0)
+
+        self.assertEqual(set(log.request_logs), {"a", "b"})
+
+    def test_expired_client_frees_capacity(self):
+        log = SlidingWindowLog(max_clients=1)
+        log.record_and_count("old", now=100.0)
+
+        self.assertEqual(log.record_and_count("new", now=161.0), 1)
+        self.assertEqual(list(log.request_logs), ["new"])
+
+    def test_per_client_request_cap_rejects_without_recording_extra(self):
+        log = SlidingWindowLog(max_requests_per_client=2)
+        log.record_and_count("a", now=100.0)
+        log.record_and_count("a", now=101.0)
+
+        with self.assertRaises(LimiterCapacityExceeded):
+            log.record_and_count("a", now=102.0)
+
+        self.assertEqual(log.get_count("a", now=102.0), 2)
 
 if __name__ == "__main__":
     unittest.main()
