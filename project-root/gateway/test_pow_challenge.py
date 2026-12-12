@@ -52,7 +52,14 @@ class ReplayCacheTests(unittest.TestCase):
             ),
             (True, pc.OK),
         )
-
+        at, at_nonce = self.make_challenge()
+        self.assertEqual(
+            pc.verify_solution(
+                at, at_nonce, "test-client",
+                now=at["expires"],
+            ),
+            (False, pc.EXPIRED),
+        )
         after, after_nonce = self.make_challenge()
         self.assertEqual(
             pc.verify_solution(
