@@ -25,18 +25,6 @@ WINDOW_SIZE = float(os.getenv("WINDOW_SIZE", "60"))
 BASE_THRESHOLD = int(os.getenv("BASE_THRESHOLD", "5"))
 PROTECTION_MODE = os.getenv("PROTECTION_MODE", "pow").lower().replace("-", "_")
 
-    try:
-        if PROTECTION_MODE == "rate_limit_only" or not has_complete_pow:
-            req_count = limiter.record_and_count(client_id)
-        else:
-            req_count = limiter.get_count(client_id)
-    except LimiterCapacityExceeded:
-        return JSONResponse(
-            status_code=503,
-            content={"error": "limiter_capacity_reached"},
-            headers={"Retry-After": str(int(WINDOW_SIZE))},
-        )
-
 # Identify clients by source IP unless this is set
 # X-API-Key header is chosen by caller, trusting it lets attacker invent a new identity, dodging limiter
 # Enable only in testbed
